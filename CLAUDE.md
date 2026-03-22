@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **medop-explorer** is a research investment decision system that surfaces **actionable open problems in medicine** — specific, unanswered research questions that are important enough to matter and feasible enough to pursue. It answers: *"What specific medical problem could a funder, clinician-researcher, or health agency direct effort toward today, with real chances of progress?"*
 
-The system operates as a FastAPI + PostgreSQL backend with a three-stage data pipeline (ingest → extract → cluster), provenance-grounded storage, fairness-aware scheduling, and FTS/vector search. The pipeline extracts uncertainty statements from medical literature, deduplicates them into canonical problem clusters, and will ultimately rank them by expected value (impact × feasibility). The initial vertical is EVT/LVO stroke, but the schema generalizes to any clinical domain.
+The system operates as a FastAPI + PostgreSQL backend with a four-stage data pipeline (ingest → extract → cluster → score), provenance-grounded storage, fairness-aware scheduling, LLM agent layer (CHNRI proxy panels + condition mapper), and FTS/vector search. The pipeline extracts uncertainty statements from medical literature, deduplicates them into canonical problem clusters, and ranks them by expected value using the CHNRI framework (WHO's research priority-setting methodology). The initial vertical is EVT/LVO stroke, but the schema generalizes to any clinical domain.
 
 All application code lives under `medop-explorer/`.
 
@@ -22,10 +22,13 @@ pip install -r requirements-vector.txt            # adds sentence-transformers +
 docker-compose up -d db
 
 # Apply migrations (order matters, no migration 003)
+# Note: use docker exec if local psql connects to a different Postgres
 psql "$DATABASE_URL" -f migrations/001_init_core.sql
 psql "$DATABASE_URL" -f migrations/002_vector_optional.sql
 psql "$DATABASE_URL" -f migrations/004_alignment_expansion.sql
 psql "$DATABASE_URL" -f migrations/005_scheduler_views.sql
+psql "$DATABASE_URL" -f migrations/006_scoring_engine.sql
+psql "$DATABASE_URL" -f migrations/007_chnri_panel.sql
 
 # Run API
 uvicorn app.main:app --reload
@@ -58,6 +61,22 @@ python -m app.scripts.score_clusters --dry-run            # show what would be s
 
 # Backfill embeddings (requires vector deps + EMBEDDING_PROVIDER set)
 python -m app.scripts.backfill_embeddings
+```
+
+### Gold Standard & Validation
+
+```bash
+# Build gold set: sample 300 candidates, create annotation items
+python -m app.scripts.build_gold_standard --sample 300
+
+# Export CSV for human reviewers
+python -m app.scripts.build_gold_standard --export gold_annotations.csv
+
+# Run LLM annotation (Claude as preliminary Reviewer A)
+python -m app.scripts.build_gold_standard --llm-annotate
+
+# Compute precision/recall/F1 and inter-annotator agreement
+python -m app.scripts.build_gold_standard --metrics
 ```
 
 No test suite exists yet. No linter is configured.
@@ -154,6 +173,8 @@ The pipeline populates the empty schema with real data. Each stage is a service 
 | `scoring/uncertainty_scorer.py` | Uncertainty dimension: extraction confidence inverse, why-open severity, evidence volume |
 | `scoring/neglect_scorer.py` | Neglect dimension: trial/funding coverage ratios, publication recency |
 | `scoring/data_sources/` | External API clients: WHO GHO, ClinicalTrials.gov, OpenAlex, Semantic Scholar, NIH Reporter |
+| `scoring/chnri_panel.py` | LLM proxy expert panel: 5 personas × 15 CHNRI questions → Research Priority Score |
+| `scoring/llm_condition_mapper.py` | Auto-maps cluster text to GBD/ICD/MeSH/ClinicalTrials.gov conditions via Claude |
 
 ### Key domain taxonomy
 
@@ -163,6 +184,10 @@ The pipeline populates the empty schema with real data. Each stage is a service 
 | B1–B9 | Problem category (what type of uncertainty) |
 | C1–C10 | Why-open tags (why evidence is uncertain) |
 | F1–F10 | Fairness buckets (equity/system coverage) |
+
+### Gold standard schema
+
+Migration 004 provides `gold_set`, `gold_item`, `gold_annotation`, `gold_adjudication` tables. Migration 007 adds `chnri_panel_response` and `chnri_panel_score`. The `gold_item.kind` enum includes `gap_positive` and `gap_negative`. The `gold_item_validate_span` trigger enforces that `span_text` matches source text at declared offsets when `start_offset` is set. Annotations use `label jsonb` (e.g. `{"is_gap": 1, "confidence": 0.9, "reason": "..."}`).
 
 ### Search SQL generation
 
@@ -191,6 +216,36 @@ Copy `.env.example` to `.env`. Key variables:
 ## Git Workflow
 
 - Main branch: `main`
-- Current branch: `meta`
+- Remote: `github.com/matheus-rech/open-medical-problems`
 - Branch naming: `feature/`, `bugfix/`
 - Conventional commits: `feat:`, `fix:`, `docs:`, `refactor:`
+- Docker Compose maps Postgres to port **5433** (5432 is used by local Postgres)
+
+## Pipeline Run Statistics (as of 2026-03-22)
+
+| Stage | Metric | Count |
+|-------|--------|-------|
+| Ingest | Papers | 536 |
+| Ingest | Sections | 4,938 |
+| Extract | Regex candidates | 772 |
+| Extract | Claude-confirmed instances | 318 |
+| Cluster | Problem clusters | 318 |
+| Score | Above feasibility threshold | 259 |
+| Score | Disqualified (infeasible) | 59 |
+| Score | Avg priority score | 0.572 |
+| Score | Avg data completeness | 59% |
+| Score | Avg rank stability | 99.8% |
+| Gold | Items sampled | 255 |
+| Gold | LLM-annotated | 255/255 |
+| Gold | Preliminary precision | 0.769 |
+| Gold | Preliminary F1 | 0.869 |
+
+## Known Issues / Technical Debt
+
+- `score_clusters.py` relies on shell env vars (no `load_dotenv()`)
+- Semantic Scholar rate-limited without API key (apply for free key)
+- asyncpg returns jsonb as `str` — use `_parse_jsonb()` helper in priority_engine.py
+- `immutable_unaccent()` wrapper needed for GENERATED columns (in migration 001)
+- `clusterer.py` requires `json.dumps()` for jsonb columns passed to asyncpg
+- Docker volume data may be lost on Docker Desktop restarts (use named volumes for persistence)
+- Gold standard negatives: sentence boundary detection + 1-based offset matching causes ~15% skip rate in `build_gold_standard.py`
