@@ -30,3 +30,4 @@ venv/
 
 # Docker volumes (if using bind mounts locally)
 postgres_data/
+medop-explorer/gold_annotations.csv

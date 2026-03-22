@@ -214,13 +214,22 @@ async def _classify_candidates(candidates: list[dict[str, Any]]) -> int:
 
             # Parse response
             text = response.content[0].text if response.content else "[]"
-            # Extract JSON from response (handle markdown code blocks)
+            # Extract JSON from response (handle markdown code blocks, extra text)
             text = text.strip()
             if text.startswith("```"):
-                # Remove markdown code fences
                 lines = text.split("\n")
                 text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
-            gaps = json.loads(text)
+            # Try direct parse, then extract JSON array
+            try:
+                gaps = json.loads(text)
+            except json.JSONDecodeError:
+                import re
+                match = re.search(r"\[[\s\S]*?\]", text)
+                if match:
+                    gaps = json.loads(match.group(0))
+                else:
+                    logger.warning("Could not parse JSON from Claude response")
+                    gaps = []
 
         except Exception:
             logger.warning("Claude API call failed for batch %d", i // 20, exc_info=True)
