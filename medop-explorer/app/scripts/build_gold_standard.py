@@ -283,14 +283,14 @@ async def llm_annotate(reviewer_name: str = "claude_reviewer") -> None:
         )
         if not reviewer_id:
             reviewer_id = await conn.fetchval(
-                """INSERT INTO medop.reviewer (display_name, role)
-                   VALUES ($1, 'annotator'::medop.reviewer_role_enum)
+                """INSERT INTO medop.reviewer (display_name)
+                   VALUES ($1)
                    RETURNING reviewer_id::text""",
                 reviewer_name,
             )
 
         items = await conn.fetch("""
-            SELECT gi.gold_item_id::text, gi.span_text, gi.metadata
+            SELECT gi.gold_item_id::text, gi.span_text, gi.expected AS metadata
             FROM medop.gold_item gi
             WHERE gi.gold_set_id = $1::uuid
             AND NOT EXISTS (
