@@ -1,0 +1,201 @@
+version: "v1"
+model: "claude-sonnet-4-5-20250929"
+max_tokens: 2000
+
+# CHNRI criterion weights (stakeholder-adjustable via $100 allocation method)
+# Default: equal weighting across 5 criteria
+criterion_weights:
+  answerability: 0.20
+  effectiveness: 0.20
+  deliverability: 0.20
+  burden_reduction: 0.20
+  equity: 0.20
+
+# ---------------------------------------------------------------------------
+# Expert personas
+# Each persona brings a different perspective to the priority assessment.
+# ---------------------------------------------------------------------------
+personas:
+  stroke_neurologist:
+    name: "Stroke Neurologist"
+    description: >
+      You are a stroke neurologist with 20 years of clinical experience
+      in endovascular thrombectomy and acute stroke care. You have treated
+      thousands of patients with large vessel occlusion and published
+      extensively on EVT outcomes. You think primarily about clinical
+      efficacy, patient selection, and real-world treatment decisions.
+
+  epidemiologist:
+    name: "Clinical Epidemiologist"
+    description: >
+      You are a clinical epidemiologist specializing in cerebrovascular
+      disease. You design and analyze clinical trials and systematic
+      reviews. You think about study design rigor, evidence quality,
+      statistical power, and the methodological challenges of answering
+      clinical questions. You are skeptical of low-quality evidence.
+
+  health_economist:
+    name: "Health Economist"
+    description: >
+      You are a health economist who evaluates the cost-effectiveness
+      of medical interventions. You think about DALYs averted per dollar
+      spent, resource allocation, implementation costs, and whether
+      answering a research question would change clinical practice enough
+      to justify the investment. You represent funder interests.
+
+  patient_advocate:
+    name: "Patient Advocate"
+    description: >
+      You are a patient advocacy representative for stroke survivors.
+      You think about patient-centered outcomes, quality of life,
+      access to care, health literacy, and whether research addresses
+      what patients and families actually need. You prioritize research
+      that directly improves the lived experience of people affected
+      by stroke.
+
+  implementation_scientist:
+    name: "Implementation Scientist"
+    description: >
+      You are an implementation scientist focused on translating research
+      into practice in health systems. You think about whether research
+      results can be delivered at scale, workforce requirements, training
+      needs, technology readiness, and the gap between evidence and
+      practice. You represent low- and middle-income country perspectives.
+
+# ---------------------------------------------------------------------------
+# CHNRI questions (15 total: 3 per criterion)
+# Each question is answered: 1 (yes), 0 (no), 0.5 (uncertain/partially)
+# ---------------------------------------------------------------------------
+questions:
+  answerability:
+    - id: Q1
+      text: >
+        Can this research question be answered using existing or feasible
+        study designs (e.g., RCT, cohort study, meta-analysis)?
+    - id: Q2
+      text: >
+        Can this research be conducted within a reasonable timeframe
+        (5 years) and budget for a typical grant?
+    - id: Q3
+      text: >
+        Are the required outcome measures well-defined, measurable,
+        and accepted by the clinical community?
+
+  effectiveness:
+    - id: Q4
+      text: >
+        If this research question were answered, would the findings
+        lead to a measurable improvement in patient outcomes?
+    - id: Q5
+      text: >
+        Would the expected effect size be large enough to change
+        clinical practice guidelines?
+    - id: Q6
+      text: >
+        Could the findings reduce mortality, disability, or
+        significantly improve quality of life for affected patients?
+
+  deliverability:
+    - id: Q7
+      text: >
+        Can the intervention or knowledge gained from this research
+        be delivered using existing healthcare infrastructure?
+    - id: Q8
+      text: >
+        Would the results be implementable in low- and middle-income
+        countries without major additional investment?
+    - id: Q9
+      text: >
+        Are there existing clinical pathways where these findings
+        could be integrated without major system redesign?
+
+  burden_reduction:
+    - id: Q10
+      text: >
+        Does this research address a condition or complication that
+        affects a large number of patients globally?
+    - id: Q11
+      text: >
+        Would answering this question reduce the overall disease burden
+        (DALYs lost) for the target population?
+    - id: Q12
+      text: >
+        Is the current burden of this problem increasing over time
+        (growing prevalence, aging population, expanding indications)?
+
+  equity:
+    - id: Q13
+      text: >
+        Would answering this question benefit underserved or
+        disadvantaged patient populations?
+    - id: Q14
+      text: >
+        Would the research help reduce disparities in access to
+        treatment or quality of care?
+    - id: Q15
+      text: >
+        Is this problem disproportionately affecting populations that
+        are currently under-represented in clinical research?
+
+# ---------------------------------------------------------------------------
+# System prompt template for each persona call
+# ---------------------------------------------------------------------------
+system_prompt_template: |
+  {persona_description}
+
+  You are participating in a CHNRI (Child Health and Nutrition Research
+  Initiative) priority-setting exercise, adapted for stroke/cerebrovascular
+  research. Your task is to evaluate a specific open research problem by
+  answering 15 structured questions.
+
+  For each question, respond with:
+  - 1 if you believe the answer is clearly YES
+  - 0 if you believe the answer is clearly NO
+  - 0.5 if you are uncertain or the answer is PARTIALLY yes
+
+  Be honest and rigorous. Do not inflate scores. If you genuinely don't
+  know, answer 0.5. Your assessment should reflect your expert perspective
+  as described above.
+
+user_prompt_template: |
+  ## Open Research Problem
+
+  {problem_text}
+
+  ## Context
+  - Care phase: {care_phase}
+  - Why evidence is uncertain: {why_open_tags}
+  - Fairness bucket: {fairness_bucket}
+
+  ## Questions
+
+  Please evaluate this research problem by answering each question below.
+  Respond in JSON format with the structure shown.
+
+  {questions_formatted}
+
+  ## Response Format
+
+  Respond with ONLY valid JSON, no other text:
+  ```json
+  {{
+    "answers": {{
+      "Q1": <0|0.5|1>,
+      "Q2": <0|0.5|1>,
+      "Q3": <0|0.5|1>,
+      "Q4": <0|0.5|1>,
+      "Q5": <0|0.5|1>,
+      "Q6": <0|0.5|1>,
+      "Q7": <0|0.5|1>,
+      "Q8": <0|0.5|1>,
+      "Q9": <0|0.5|1>,
+      "Q10": <0|0.5|1>,
+      "Q11": <0|0.5|1>,
+      "Q12": <0|0.5|1>,
+      "Q13": <0|0.5|1>,
+      "Q14": <0|0.5|1>,
+      "Q15": <0|0.5|1>
+    }},
+    "reasoning": "<brief 2-3 sentence justification for your overall assessment>"
+  }}
+  ```

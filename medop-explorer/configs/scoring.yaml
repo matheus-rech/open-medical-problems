@@ -1,0 +1,55 @@
+version: "v1"
+
+# CHNRI-aligned dimension weights (stakeholder-adjustable via scoring_config table)
+# These defaults mirror the seed config in migration 006.
+weights:
+  impact: 0.30
+  feasibility: 0.25
+  uncertainty: 0.25
+  neglect: 0.20
+
+# Sub-component weights per dimension
+impact:
+  daly_burden: 0.35
+  prevalence: 0.20
+  burden_trend: 0.15
+  citation_velocity: 0.15
+  policy_attention: 0.15
+
+feasibility:
+  active_trials: 0.30
+  trial_phase_distribution: 0.20
+  trial_completion_rate: 0.15
+  methodological_precedent: 0.20
+  research_infrastructure: 0.15
+
+uncertainty:
+  extraction_confidence_inverse: 0.20
+  why_open_tag_severity: 0.20
+  evidence_volume_inverse: 0.20
+  conflicting_signals: 0.20
+  recency_of_evidence: 0.20
+
+neglect:
+  trial_coverage_ratio: 0.30
+  funding_coverage_ratio: 0.25
+  publication_recency_inverse: 0.25
+  researcher_density_inverse: 0.20
+
+# CHNRI-style minimum thresholds (disqualify if below)
+min_thresholds:
+  feasibility: 0.10
+
+# Monte Carlo settings for Bayesian sensitivity analysis
+monte_carlo:
+  n_simulations: 1000
+  weight_noise_std: 0.05
+  ci_percentiles: [5, 95]
+
+# Cache TTLs for external data sources (days)
+cache_ttl_days:
+  who_gho: 90
+  clinicaltrials: 30
+  openalex: 30
+  semantic_scholar: 30
+  nih_reporter: 60

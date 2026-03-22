@@ -1,0 +1,4 @@
+daily_budget: 40
+q_min: 1
+alpha: 0.7
+sla_days: 7

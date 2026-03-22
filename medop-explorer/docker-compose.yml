@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: medop
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      args:
+        INSTALL_VECTOR: "true"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app
+    environment:
+      DATABASE_URL: postgresql://postgres:password@db:5432/medop
+      ENABLE_VECTOR_RERANK: "true"
+      EMBEDDING_DIM: "768"
+      EMBEDDING_PROVIDER: "sentence_transformers"
+      EMBEDDING_MODEL: "sentence-transformers/all-mpnet-base-v2"
+      DB_POOL_MIN: "2"
+      DB_POOL_MAX: "10"
+    depends_on:
+      - db
+    ports:
+      - "8000:8000"
+
+volumes:
+  postgres_data:
